@@ -1,5 +1,6 @@
 
-#include <stdio.h>
+#include <iostream>
+using namespace std;
 
 #define MAX 100
 
@@ -12,7 +13,7 @@ void FIFO(int pages[], int n, int capacity) {
     for (int i = 0; i < capacity; i++)
         frames[i] = -1;
 
-    printf("\n========== FIFO ==========\n");
+    cout << "\n========== FIFO ==========\n";
 
     for (int i = 0; i < n; i++) {
         int found = 0;
@@ -24,41 +25,41 @@ void FIFO(int pages[], int n, int capacity) {
             }
         }
 
-        printf("\nPage %d: ", pages[i]);
+        cout << "\nPage " << pages[i] << ": ";
 
         if (found) {
             hits++;
-            printf("HIT");
-            printf(" | Replaced: None");
+            cout << "HIT";
+            cout << " | Replaced: None";
         }
         else {
             faults++;
 
             if (count < capacity) {
                 frames[count++] = pages[i];
-                printf("FAULT");
-                printf(" | Replaced: None");
+                cout << "FAULT";
+                cout << " | Replaced: None";
             }
             else {
-                printf("FAULT");
-                printf(" | Replaced: %d", frames[pointer]);
+                cout << "FAULT";
+                cout << " | Replaced: " << frames[pointer];
 
                 frames[pointer] = pages[i];
                 pointer = (pointer + 1) % capacity;
             }
         }
 
-        printf(" | Frames: ");
+        cout << " | Frames: ";
         for (int j = 0; j < capacity; j++) {
             if (frames[j] == -1)
-                printf("- ");
+                cout << "- ";
             else
-                printf("%d ", frames[j]);
+                cout << frames[j] << " ";
         }
     }
 
-    printf("\n\nFIFO Page Faults = %d", faults);
-    printf("\nFIFO Page Hits = %d\n", hits);
+    cout << "\n\nFIFO Page Faults = " << faults;
+    cout << "\nFIFO Page Hits = " << hits << "\n";
 }
 
 
@@ -74,7 +75,7 @@ void LRU(int pages[], int n, int capacity) {
         lastUsed[i] = -1;
     }
 
-    printf("\n========== LRU ==========\n");
+    cout << "\n========== LRU ==========\n";
 
     for (int i = 0; i < n; i++) {
         int found = -1;
@@ -86,13 +87,13 @@ void LRU(int pages[], int n, int capacity) {
             }
         }
 
-        printf("\nPage %d: ", pages[i]);
+        cout << "\nPage " << pages[i] << ": ";
 
         if (found != -1) {
             hits++;
             lastUsed[found] = i;
-            printf("HIT");
-            printf(" | Replaced: None");
+            cout << "HIT";
+            cout << " | Replaced: None";
         }
         else {
             faults++;
@@ -102,8 +103,8 @@ void LRU(int pages[], int n, int capacity) {
                 lastUsed[count] = i;
                 count++;
 
-                printf("FAULT");
-                printf(" | Replaced: None");
+                cout << "FAULT";
+                cout << " | Replaced: None";
             }
             else {
                 int lruIndex = 0;
@@ -113,25 +114,25 @@ void LRU(int pages[], int n, int capacity) {
                         lruIndex = j;
                 }
 
-                printf("FAULT");
-                printf(" | Replaced: %d", frames[lruIndex]);
+                cout << "FAULT";
+                cout << " | Replaced: " << frames[lruIndex];
 
                 frames[lruIndex] = pages[i];
                 lastUsed[lruIndex] = i;
             }
         }
 
-        printf(" | Frames: ");
+        cout << " | Frames: ";
         for (int j = 0; j < capacity; j++) {
             if (frames[j] == -1)
-                printf("- ");
+                cout << "- ";
             else
-                printf("%d ", frames[j]);
+                cout << frames[j] << " ";
         }
     }
 
-    printf("\n\nLRU Page Faults = %d", faults);
-    printf("\nLRU Page Hits = %d\n", hits);
+    cout << "\n\nLRU Page Faults = " << faults;
+    cout << "\nLRU Page Hits = " << hits << "\n";
 }
 
 
@@ -144,7 +145,7 @@ void Optimal(int pages[], int n, int capacity) {
     for (int i = 0; i < capacity; i++)
         frames[i] = -1;
 
-    printf("\n========== OPTIMAL ==========\n");
+    cout << "\n========== OPTIMAL ==========\n";
 
     for (int i = 0; i < n; i++) {
         int found = 0;
@@ -156,12 +157,12 @@ void Optimal(int pages[], int n, int capacity) {
             }
         }
 
-        printf("\nPage %d: ", pages[i]);
+        cout << "\nPage " << pages[i] << ": ";
 
         if (found) {
             hits++;
-            printf("HIT");
-            printf(" | Replaced: None");
+            cout << "HIT";
+            cout << " | Replaced: None";
         }
         else {
             faults++;
@@ -169,8 +170,8 @@ void Optimal(int pages[], int n, int capacity) {
             if (count < capacity) {
                 frames[count++] = pages[i];
 
-                printf("FAULT");
-                printf(" | Replaced: None");
+                cout << "FAULT";
+                cout << " | Replaced: None";
             }
             else {
                 int replaceIndex = -1;
@@ -192,24 +193,24 @@ void Optimal(int pages[], int n, int capacity) {
                     }
                 }
 
-                printf("FAULT");
-                printf(" | Replaced: %d", frames[replaceIndex]);
+                cout << "FAULT";
+                cout << " | Replaced: " << frames[replaceIndex];
 
                 frames[replaceIndex] = pages[i];
             }
         }
 
-        printf(" | Frames: ");
+        cout << " | Frames: ";
         for (int j = 0; j < capacity; j++) {
             if (frames[j] == -1)
-                printf("- ");
+                cout << "- ";
             else
-                printf("%d ", frames[j]);
+                cout << frames[j] << " ";
         }
     }
 
-    printf("\n\nOptimal Page Faults = %d", faults);
-    printf("\nOptimal Page Hits = %d\n", hits);
+    cout << "\n\nOptimal Page Faults = " << faults;
+    cout << "\nOptimal Page Hits = " << hits << "\n";
 }
 
 
@@ -218,29 +219,30 @@ int main() {
     int pages[MAX];
     int n, capacity;
 
-    printf("Enter number of page references: ");
-    scanf("%d", &n);
+    cout << "Enter number of page references: ";
+    cin >> n;
 
     if (n <= 0 || n > MAX) {
-        printf("Invalid number of page references.\n");
+        cout << "Invalid number of page references.\n";
         return 1;
     }
 
-    printf("Enter page reference sequence:\n");
+    cout << "Enter page reference sequence:\n";
+
     for (int i = 0; i < n; i++) {
-        scanf("%d", &pages[i]);
+        cin >> pages[i];
 
         if (pages[i] < 0) {
-            printf("Page numbers must be non-negative.\n");
+            cout << "Page numbers must be non-negative.\n";
             return 1;
         }
     }
 
-    printf("Enter number of frames: ");
-    scanf("%d", &capacity);
+    cout << "Enter number of frames: ";
+    cin >> capacity;
 
     if (capacity <= 0 || capacity > MAX) {
-        printf("Invalid number of frames.\n");
+        cout << "Invalid number of frames.\n";
         return 1;
     }
 
@@ -248,7 +250,7 @@ int main() {
     LRU(pages, n, capacity);
     Optimal(pages, n, capacity);
 
-    printf("\n========== PERFORMANCE COMPARISON ==========\n");
+    cout << "\n========== PERFORMANCE COMPARISON ==========\n";
 
     return 0;
 }
