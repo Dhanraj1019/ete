@@ -1,566 +1,286 @@
+
 #include <bits/stdc++.h>
 using namespace std;
-enum Type {
-    NORMAL,
-    GOTO,
-    CONDITIONAL,
-    RETURN_STMT
+
+struct instruction {
+    string stmt, label, target;
+    int type;
 };
 
-struct Instruction {
-    int index;
-    string label;
-    string statement;
-    string target;
-    Type type;
+struct block {
+    int start, end;
+    vector<int> next;
 };
 
-struct BasicBlock {
-    int id;
-    int start;
-    int end;
+vector<instruction> ins;
+vector<block> b;
+map<string, int> labels;
+set<int> leaders;
 
-    vector<int> successors;
-};
+string trim(string s) {
+    int i = s.find_first_not_of(" \t");
 
-class CFGGenerator {
+    if (i == -1)
+        return "";
 
-private:
+    int j = s.find_last_not_of(" \t");
 
-    vector<Instruction> instructions;
-    vector<BasicBlock> blocks;
+    return s.substr(i, j - i + 1);
+}
 
-    unordered_map<string, int> labelMap;
+void addinstruction(string s, int i) {
+    instruction x;
 
-    set<int> leaders;
+    s = trim(s);
 
-    vector<int> statementToBlock;
+    x.stmt = s;
+    x.label = "";
+    x.target = "";
+    x.type = 0;
 
-    int instructionCount = 0;
+    // Check for label
+    int p = s.find(':');
 
-    string trim(string s) {
+    if (p != -1) {
+        x.label = trim(s.substr(0, p));
+        s = trim(s.substr(p + 1));
+        x.stmt = s;
 
-        size_t start = s.find_first_not_of(" \t\r\n");
-
-        if (start == string::npos)
-            return "";
-
-        size_t end = s.find_last_not_of(" \t\r\n");
-
-        return s.substr(start, end - start + 1);
+        labels[x.label] = i;
     }
 
-    bool validLabel(const string& s) {
+    // Check for goto
+    int p2 = s.find("goto");
 
-        return regex_match(
-            s,
-            regex("[A-Za-z_][A-Za-z0-9_]*")
-        );
+    if (p2 != -1) {
+        string t = s.substr(p2 + 4);
+        t = trim(t);
+
+        if (t[t.length() - 1] == ';')
+            t.pop_back();
+
+        x.target = trim(t);
+
+        if (s.find("if") == 0)
+            x.type = 2;
+        else
+            x.type = 1;
     }
 
-public:
-
-    void addInstruction(string statement) {
-
-        statement = trim(statement);
-
-        if (statement.empty())
-            throw runtime_error("Empty instruction found");
-
-        Instruction inst;
-
-        inst.index = instructionCount;
-        inst.label = "";
-        inst.statement = statement;
-        inst.target = "";
-        inst.type = NORMAL;
-
-        regex labelRegex(
-            R"(^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*)$)"
-        );
-
-        smatch match;
-
-        if (regex_match(statement, match, labelRegex)) {
-
-            inst.label = match[1];
-
-            statement = trim(match[2]);
-
-            if (statement.empty())
-                throw runtime_error(
-                    "Label without an instruction"
-                );
-
-            inst.statement = statement;
-
-            if (labelMap.count(inst.label))
-                throw runtime_error(
-                    "Duplicate label: " + inst.label
-                );
-
-            labelMap[inst.label] = instructionCount;
-        }
-
-        regex gotoRegex(
-            R"(^goto\s+([A-Za-z_][A-Za-z0-9_]*)\s*;?$)"
-        );
-
-        if (regex_match(statement, match, gotoRegex)) {
-
-            inst.type = GOTO;
-            inst.target = match[1];
-        }
-
-        else {
-
-            regex ifRegex(
-                R"(^if\s*\((.+)\)\s*goto\s+([A-Za-z_][A-Za-z0-9_]*)\s*;?$)"
-            );
-
-            regex ifRegex2(
-                R"(^if\s+(.+?)\s+goto\s+([A-Za-z_][A-Za-z0-9_]*)\s*;?$)"
-            );
-
-            if (regex_match(statement, match, ifRegex) ||
-                regex_match(statement, match, ifRegex2)) {
-
-                inst.type = CONDITIONAL;
-                inst.target = match[2];
-            }
-
-            else if (
-                statement == "return" ||
-                statement.rfind("return ", 0) == 0 ||
-                statement.rfind("return;", 0) == 0
-            ) {
-
-                inst.type = RETURN_STMT;
-            }
-        }
-
-        instructions.push_back(inst);
-
-        instructionCount++;
+    // Check for return
+    else if (s.find("return") == 0) {
+        x.type = 3;
     }
 
-    void identifyLeaders() {
+    ins.push_back(x);
+}
 
-        leaders.clear();
+void findleaders() {
+    leaders.insert(0);
 
-        if (instructions.empty())
-            throw runtime_error("No instructions available");
+    for (int i = 0; i < ins.size(); i++) {
 
-        // First instruction is always a leader.
-        leaders.insert(0);
+        if (ins[i].type == 1 || ins[i].type == 2) {
 
-        for (int i = 0; i < instructionCount; i++) {
+            string t = ins[i].target;
 
-            Instruction& inst = instructions[i];
-
-            if (inst.type == GOTO ||
-                inst.type == CONDITIONAL) {
-
-                // Find jump target.
-                if (!labelMap.count(inst.target)) {
-
-                    throw runtime_error(
-                        "Undefined jump target: " + inst.target
-                    );
-                }
-
-                int targetIndex = labelMap[inst.target];
-
-                // Jump target is a leader.
-                leaders.insert(targetIndex);
-
-                // Statement after jump is a leader.
-                if (i + 1 < instructionCount) {
-                    leaders.insert(i + 1);
-                }
+            if (labels.find(t) == labels.end()) {
+                cout << "Invalid label: " << t << endl;
+                exit(0);
             }
 
-            else if (inst.type == RETURN_STMT) {
+            leaders.insert(labels[t]);
 
-                // Statement after return starts a new block.
-                if (i + 1 < instructionCount) {
-                    leaders.insert(i + 1);
-                }
-            }
+            if (i + 1 < ins.size())
+                leaders.insert(i + 1);
+        }
+
+        else if (ins[i].type == 3) {
+
+            if (i + 1 < ins.size())
+                leaders.insert(i + 1);
         }
     }
+}
 
-    void constructBasicBlocks() {
+void makeblocks() {
+    vector<int> v(leaders.begin(), leaders.end());
 
-        blocks.clear();
+    for (int i = 0; i < v.size(); i++) {
 
-        statementToBlock.assign(instructionCount, -1);
+        block x;
 
-        vector<int> leaderList(
-            leaders.begin(),
-            leaders.end()
-        );
+        x.start = v[i];
 
-        for (int i = 0; i < (int)leaderList.size(); i++) {
+        if (i + 1 < v.size())
+            x.end = v[i + 1] - 1;
+        else
+            x.end = ins.size() - 1;
 
-            BasicBlock block;
+        b.push_back(x);
+    }
+}
 
-            block.id = i;
+int getblock(int pos) {
+    for (int i = 0; i < b.size(); i++) {
 
-            block.start = leaderList[i];
-
-            if (i + 1 < (int)leaderList.size()) {
-
-                block.end = leaderList[i + 1] - 1;
-            }
-            else {
-
-                block.end = instructionCount - 1;
-            }
-
-            for (int j = block.start; j <= block.end; j++) {
-
-                statementToBlock[j] = block.id;
-            }
-
-            blocks.push_back(block);
-        }
+        if (pos >= b[i].start && pos <= b[i].end)
+            return i;
     }
 
-    void generateCFG() {
+    return -1;
+}
 
-        for (auto& block : blocks) {
+void makecfg() {
+    for (int i = 0; i < b.size(); i++) {
 
-            block.successors.clear();
+        int last = b[i].end;
+        int type = ins[last].type;
 
-            Instruction& last =
-                instructions[block.end];
+        if (type == 1 || type == 2) {
 
-            int nextBlock = block.id + 1;
-            if (last.type == GOTO) {
+            int pos = labels[ins[last].target];
+            int dest = getblock(pos);
 
-                int targetIndex = labelMap[last.target];
+            b[i].next.push_back(dest);
+        }
 
-                int targetBlock =
-                    statementToBlock[targetIndex];
+        if (type == 2) {
 
-                block.successors.push_back(targetBlock);
-            }
+            if (i + 1 < b.size())
+                b[i].next.push_back(i + 1);
+        }
 
-            else if (last.type == CONDITIONAL) {
+        else if (type == 0) {
 
-                int targetIndex = labelMap[last.target];
+            if (i + 1 < b.size())
+                b[i].next.push_back(i + 1);
+        }
+    }
+}
 
-                int targetBlock =
-                    statementToBlock[targetIndex];
+void showleaders() {
+    cout << "\nLeaders:\n";
 
-                // True branch.
-                block.successors.push_back(targetBlock);
+    for (int x : leaders)
+        cout << "Statement " << x + 1 << endl;
+}
 
-                // False branch.
-                if (nextBlock < (int)blocks.size()) {
+void showblocks() {
+    cout << "\nBasic Blocks:\n";
 
-                    block.successors.push_back(nextBlock);
-                }
-            }
-            else if (last.type == RETURN_STMT) {
+    for (int i = 0; i < b.size(); i++) {
 
-                // No outgoing edges.
-            }
+        cout << "\nB" << i + 1 << ":\n";
 
+        for (int j = b[i].start; j <= b[i].end; j++) {
 
-            else {
+            if (ins[j].label != "")
+                cout << ins[j].label << ": ";
 
-                if (nextBlock < (int)blocks.size()) {
+            cout << ins[j].stmt << endl;
+        }
+    }
+}
 
-                    block.successors.push_back(nextBlock);
-                }
-            }
+void showcfg() {
+    cout << "\nControl Flow Graph:\n";
 
-            // Remove duplicate edges.
-            sort(
-                block.successors.begin(),
-                block.successors.end()
-            );
+    for (int i = 0; i < b.size(); i++) {
 
-            block.successors.erase(
-                unique(
-                    block.successors.begin(),
-                    block.successors.end()
-                ),
-                block.successors.end()
-            );
+        cout << "B" << i + 1 << " --> ";
+
+        if (b[i].next.empty())
+            cout << "EXIT";
+
+        for (int j = 0; j < b[i].next.size(); j++) {
+
+            cout << "B" << b[i].next[j] + 1;
+
+            if (j + 1 < b[i].next.size())
+                cout << ", ";
+        }
+
+        cout << endl;
+    }
+}
+
+void showgraph() {
+    cout << "\nGraphical CFG:\n";
+
+    for (int i = 0; i < b.size(); i++) {
+
+        cout << "\n+----------+\n";
+        cout << "| B" << i + 1 << "       |\n";
+        cout << "+----------+\n";
+
+        for (int x : b[i].next)
+            cout << "     |----> B" << x + 1 << endl;
+
+        if (b[i].next.empty())
+            cout << "     |\n    EXIT\n";
+    }
+}
+
+void makedot() {
+    ofstream file("cfg.dot");
+
+    file << "digraph CFG {\n";
+    file << "rankdir=TB;\n";
+    file << "node [shape=box];\n";
+
+    for (int i = 0; i < b.size(); i++) {
+
+        file << "B" << i + 1 << " [label=\"B" << i + 1 << "\\n";
+
+        for (int j = b[i].start; j <= b[i].end; j++) {
+            file << ins[j].stmt << "\\n";
+        }
+
+        file << "\"];\n";
+    }
+
+    for (int i = 0; i < b.size(); i++) {
+
+        for (int x : b[i].next) {
+            file << "B" << i + 1 << " -> B" << x + 1 << ";\n";
         }
     }
 
-    void displayLeaders() {
-
-        cout << "\n========== LEADERS ==========\n";
-
-        for (int leader : leaders) {
-
-            cout << "Statement "
-                 << leader + 1;
-
-            if (!instructions[leader].label.empty()) {
-
-                cout << " ("
-                     << instructions[leader].label
-                     << ")";
-            }
-
-            cout << "\n";
-        }
-
-        cout << "=============================\n";
-    }
-
-
-    void displayBasicBlocks() {
-
-        cout << "\n========== BASIC BLOCKS ==========\n";
-
-        for (auto& block : blocks) {
-
-            cout << "\nB" << block.id + 1 << ":\n";
-
-            for (int i = block.start; i <= block.end; i++) {
-
-                cout << "  ";
-
-                if (!instructions[i].label.empty()) {
-
-                    cout << instructions[i].label << ": ";
-                }
-
-                cout << instructions[i].statement << "\n";
-            }
-        }
-
-        cout << "\n==================================\n";
-    }
-
-    void displayCFG() {
-
-        cout << "\n========== CONTROL FLOW GRAPH ==========\n";
-
-        for (auto& block : blocks) {
-
-            cout << "B" << block.id + 1 << " --> ";
-
-            if (block.successors.empty()) {
-
-                cout << "EXIT";
-            }
-            else {
-
-                for (int i = 0;
-                     i < (int)block.successors.size();
-                     i++) {
-
-                    cout << "B"
-                         << block.successors[i] + 1;
-
-                    if (i + 1 <
-                        (int)block.successors.size()) {
-
-                        cout << ", ";
-                    }
-                }
-            }
-
-            cout << "\n";
-        }
-
-        cout << "========================================\n";
-    }
-
-
-    void displayGraph() {
-
-        cout << "\n========== GRAPHICAL CFG ==========\n";
-
-        for (auto& block : blocks) {
-
-            cout << "\n       +----------+\n";
-
-            cout << "       | B"
-                 << block.id + 1
-                 << "       |\n";
-
-            cout << "       +----------+\n";
-
-            if (!block.successors.empty()) {
-
-                cout << "           |\n";
-
-                for (int successor : block.successors) {
-
-                    cout << "           +----> B"
-                         << successor + 1
-                         << "\n";
-                }
-            }
-            else {
-
-                cout << "           |\n";
-                cout << "         EXIT\n";
-            }
-        }
-
-        cout << "\n=====================\n";
-    }
-
-    void generateDOTFile() {
-
-        ofstream file("cfg.dot");
-
-        if (!file.is_open()) {
-
-            throw runtime_error(
-                "Unable to create cfg.dot file"
-            );
-        }
-
-        file << "digraph CFG {\n";
-
-        file << "    rankdir=TB;\n";
-
-        file << "    node [shape=box, style=rounded];\n";
-
-        // Generate nodes.
-        for (auto& block : blocks) {
-
-            file << "    B" << block.id + 1
-                 << " [label=\"";
-
-            file << "B" << block.id + 1 << "\\n";
-
-            for (int i = block.start;
-                 i <= block.end;
-                 i++) {
-
-                string statement =
-                    instructions[i].statement;
-
-                // Escape quotes.
-                string escaped;
-
-                for (char c : statement) {
-
-                    if (c == '"' || c == '\\')
-                        escaped += '\\';
-
-                    if (c == '\n')
-                        escaped += "\\n";
-                    else
-                        escaped += c;
-                }
-
-                file << escaped << "\\n";
-            }
-
-            file << "\"];\n";
-        }
-
-        // Generate edges.
-        for (auto& block : blocks) {
-
-            for (int successor : block.successors) {
-
-                file << "    B" << block.id + 1
-                     << " -> B" << successor + 1
-                     << ";\n";
-            }
-        }
-
-        file << "}\n";
-
-        file.close();
-
-        cout << "\nGraphviz file generated: cfg.dot\n";
-    }
-
-    void generate() {
-
-        identifyLeaders();
-
-        constructBasicBlocks();
-
-        generateCFG();
-
-        displayLeaders();
-
-        displayBasicBlocks();
-
-        displayCFG();
-
-        displayGraph();
-
-        generateDOTFile();
-
-        cout << "\nResult: CFG generated successfully.\n";
-    }
-};
+    file << "}\n";
+    file.close();
+
+    cout << "\nDOT file created successfully.\n";
+}
 
 int main() {
-
-    CFGGenerator cfg;
-
     int n;
 
-    cout << "\nEnter number of statements: ";
+    cout << "Enter number of statements: ";
+    cin >> n;
+    cin.ignore();
 
-    if (!(cin >> n) || n <= 0) {
+    cout << "\nEnter statements:\n";
 
-        cout << "ERROR: Invalid number of statements.\n";
+    for (int i = 0; i < n; i++) {
 
-        return 1;
+        string s;
+
+        cout << "Statement " << i + 1 << ": ";
+        getline(cin, s);
+
+        addinstruction(s, i);
     }
 
-    cin.ignore(
-        numeric_limits<streamsize>::max(),
-        '\n'
-    );
+    findleaders();
+    makeblocks();
+    makecfg();
 
-    cout << "\nEnter three-address code statements:\n";
-
-    cout << "\nSupported formats:\n";
-
-    cout << "L1: a = b + c\n";
-    cout << "L2: if (a < b) goto L4\n";
-    cout << "L3: goto L1\n";
-    cout << "L4: return\n\n";
-
-    try {
-
-        for (int i = 0; i < n; i++) {
-
-            string statement;
-
-            cout << "Statement " << i + 1 << ": ";
-
-            if (!getline(cin, statement)) {
-
-                throw runtime_error(
-                    "Unable to read statement"
-                );
-            }
-
-            cfg.addInstruction(statement);
-        }
-
-        cfg.generate();
-
-    }
-
-    catch (const exception& e) {
-
-        cout << "\nERROR: "
-             << e.what() << "\n";
-
-        return 1;
-    }
+    showleaders();
+    showblocks();
+    showcfg();
+    showgraph();
+    makedot();
 
     return 0;
 }
