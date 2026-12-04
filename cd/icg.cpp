@@ -1,183 +1,287 @@
+
 #include <iostream>
 #include <vector>
 #include <string>
+#include <stack>
 #include <cctype>
 #include <iomanip>
 using namespace std;
 
-struct Quad {
-    string op, arg1, arg2, result;
+struct quad {
+    string op, a, b, res;
 };
 
-struct Triple {
-    string op, arg1, arg2;
+struct triple {
+    string op, a, b;
 };
 
-vector<Quad> quads;
-vector<Triple> triples;
-vector<int> indirect;
+vector<quad> q;
+vector<triple> t;
+vector<int> ind;
 
-int tempCount = 1;
+int temp = 1;
 
 int precedence(char op) {
-    if (op == '*' || op == '/') return 2;
-    if (op == '+' || op == '-') return 1;
+    if (op == '*' || op == '/')
+        return 2;
+
+    if (op == '+' || op == '-')
+        return 1;
+
     return 0;
 }
 
-vector<string> tokenize(string expr) {
-    vector<string> tokens;
+// Convert expression into tokens
+vector<string> tokenize(string s) {
+    vector<string> v;
 
-    for (int i = 0; i < (int)expr.size();) {
-        if (isspace(expr[i])) {
+    for (int i = 0; i < s.length();) {
+
+        if (isspace(s[i])) {
             i++;
-        } else if (isalnum(expr[i]) || expr[i] == '_') {
-            string token;
-            while (i < (int)expr.size() &&
-                   (isalnum(expr[i]) || expr[i] == '_')) {
-                token += expr[i++];
+        }
+
+        else if (isalnum(s[i]) || s[i] == '_') {
+            string x = "";
+
+            while (i < s.length() &&
+                  (isalnum(s[i]) || s[i] == '_')) {
+
+                x += s[i];
+                i++;
             }
-            tokens.push_back(token);
-        } else {
-            tokens.push_back(string(1, expr[i++]));
+
+            v.push_back(x);
+        }
+
+        else {
+            v.push_back(string(1, s[i]));
+            i++;
         }
     }
-    return tokens;
+
+    return v;
 }
 
+// Generate three address code
 string generate(string op, string a, string b) {
-    string temp = "t" + to_string(tempCount++);
 
-    quads.push_back({op, a, b, temp});
-    triples.push_back({op, a, b});
-    indirect.push_back((int)triples.size() - 1);
+    string x = "t" + to_string(temp);
+    temp++;
 
-    cout << temp << " = " << a << " " << op << " " << b << '\n';
-    return temp;
+    q.push_back({op, a, b, x});
+    t.push_back({op, a, b});
+
+    ind.push_back(t.size() - 1);
+
+    cout << x << " = " << a << " " << op << " " << b << endl;
+
+    return x;
 }
 
 int main() {
-    string expr;
+
+    string s;
+
     cout << "Enter arithmetic expression: ";
-    getline(cin, expr);
+    getline(cin, s);
 
-    vector<string> tokens = tokenize(expr);
-    vector<string> values, ops;
+    vector<string> v = tokenize(s);
 
-    // Convert infix expression into intermediate code
-    for (const string &token : tokens) {
-        if (token == "(") {
-            ops.push_back(token);
-        } else if (token == ")") {
-            while (!ops.empty() && ops.back() != "(") {
-                string op = ops.back();
-                ops.pop_back();
+    stack<string> values;
+    stack<string> ops;
+
+    bool valid = true;
+    bool needValue = true;
+
+    // Convert infix expression into TAC
+    for (int i = 0; i < v.size(); i++) {
+
+        string x = v[i];
+
+        // Operand
+        if (isalnum(x[0]) || x[0] == '_') {
+
+            if (!needValue) {
+                valid = false;
+                break;
+            }
+
+            values.push(x);
+            needValue = false;
+        }
+
+        // Opening bracket
+        else if (x == "(") {
+
+            if (!needValue) {
+                valid = false;
+                break;
+            }
+
+            ops.push(x);
+        }
+
+        // Closing bracket
+        else if (x == ")") {
+
+            if (needValue) {
+                valid = false;
+                break;
+            }
+
+            while (!ops.empty() && ops.top() != "(") {
+
+                string op = ops.top();
+                ops.pop();
 
                 if (values.size() < 2) {
-                    cout << "Invalid expression.\n";
-                    return 1;
+                    valid = false;
+                    break;
                 }
 
-                string b = values.back(); values.pop_back();
-                string a = values.back(); values.pop_back();
-                values.push_back(generate(op, a, b));
+                string b = values.top();
+                values.pop();
+
+                string a = values.top();
+                values.pop();
+
+                values.push(generate(op, a, b));
             }
+
+            if (!valid)
+                break;
 
             if (ops.empty()) {
-                cout << "Invalid expression.\n";
-                return 1;
+                valid = false;
+                break;
             }
-            ops.pop_back();
-        } else if (token.size() == 1 &&
-                   string("+-*/").find(token[0]) != string::npos) {
-            while (!ops.empty() && ops.back() != "(" &&
-                   precedence(ops.back()[0]) >= precedence(token[0])) {
-                string op = ops.back();
-                ops.pop_back();
+
+            ops.pop();
+            needValue = false;
+        }
+
+        // Operators
+        else if (x == "+" || x == "-" ||
+                 x == "*" || x == "/") {
+
+            if (needValue) {
+                valid = false;
+                break;
+            }
+
+            while (!ops.empty() && ops.top() != "(" &&
+                   precedence(ops.top()[0]) >= precedence(x[0])) {
+
+                string op = ops.top();
+                ops.pop();
 
                 if (values.size() < 2) {
-                    cout << "Invalid expression.\n";
-                    return 1;
+                    valid = false;
+                    break;
                 }
 
-                string b = values.back(); values.pop_back();
-                string a = values.back(); values.pop_back();
-                values.push_back(generate(op, a, b));
+                string b = values.top();
+                values.pop();
+
+                string a = values.top();
+                values.pop();
+
+                values.push(generate(op, a, b));
             }
-            ops.push_back(token);
-        } else if (!token.empty() &&
-                   (isalnum(token[0]) || token[0] == '_')) {
-            values.push_back(token);
-        } else {
-            cout << "Invalid expression.\n";
-            return 1;
+
+            if (!valid)
+                break;
+
+            ops.push(x);
+            needValue = true;
+        }
+
+        else {
+            valid = false;
+            break;
         }
     }
 
-    while (!ops.empty()) {
-        if (ops.back() == "(") {
-            cout << "Invalid expression.\n";
-            return 1;
+    if (needValue)
+        valid = false;
+
+    // Process remaining operators
+    while (valid && !ops.empty()) {
+
+        if (ops.top() == "(") {
+            valid = false;
+            break;
         }
 
-        string op = ops.back();
-        ops.pop_back();
+        string op = ops.top();
+        ops.pop();
 
         if (values.size() < 2) {
-            cout << "Invalid expression.\n";
-            return 1;
+            valid = false;
+            break;
         }
 
-        string b = values.back(); values.pop_back();
-        string a = values.back(); values.pop_back();
-        values.push_back(generate(op, a, b));
+        string b = values.top();
+        values.pop();
+
+        string a = values.top();
+        values.pop();
+
+        values.push(generate(op, a, b));
     }
 
-    if (values.size() != 1) {
-        cout << "Invalid expression.\n";
-        return 1;
+    if (!valid || values.size() != 1) {
+        cout << "\nInvalid expression!" << endl;
+        return 0;
     }
 
-    string result = values.back();
+    cout << "\nResult = " << values.top() << endl;
 
-    cout << "\nThree Address Code (TAC)\n";
-    cout << "Result = " << result << "\n";
+    // Quadruple table
+    cout << "\nQUADRUPLE TABLE\n";
 
-    cout << "\nQuadruple Table\n";
-    cout << left << setw(8) << "Index"
-         << setw(10) << "Operator"
-         << setw(12) << "Arg1"
-         << setw(12) << "Arg2"
+    cout << left << setw(10) << "Index"
+         << setw(10) << "Op"
+         << setw(10) << "Arg1"
+         << setw(10) << "Arg2"
          << "Result\n";
 
-    for (int i = 0; i < (int)quads.size(); i++) {
-        cout << left << setw(8) << i
-             << setw(10) << quads[i].op
-             << setw(12) << quads[i].arg1
-             << setw(12) << quads[i].arg2
-             << quads[i].result << '\n';
+    for (int i = 0; i < q.size(); i++) {
+
+        cout << left << setw(10) << i
+             << setw(10) << q[i].op
+             << setw(10) << q[i].a
+             << setw(10) << q[i].b
+             << q[i].res << endl;
     }
 
-    cout << "\nTriple Table\n";
-    cout << left << setw(8) << "Index"
-         << setw(10) << "Operator"
-         << setw(12) << "Arg1"
+    // Triple table
+    cout << "\nTRIPLE TABLE\n";
+
+    cout << left << setw(10) << "Index"
+         << setw(10) << "Op"
+         << setw(10) << "Arg1"
          << "Arg2\n";
 
-    for (int i = 0; i < (int)triples.size(); i++) {
-        cout << left << setw(8) << i
-             << setw(10) << triples[i].op
-             << setw(12) << triples[i].arg1
-             << triples[i].arg2 << '\n';
+    for (int i = 0; i < t.size(); i++) {
+
+        cout << left << setw(10) << i
+             << setw(10) << t[i].op
+             << setw(10) << t[i].a
+             << t[i].b << endl;
     }
 
-    cout << "\nIndirect Triple Table\n";
-    cout << left << setw(15) << "Pointer Index"
+    // Indirect triple table
+    cout << "\nINDIRECT TRIPLE TABLE\n";
+
+    cout << left << setw(15) << "Pointer"
          << "Triple Index\n";
 
-    for (int i = 0; i < (int)indirect.size(); i++) {
+    for (int i = 0; i < ind.size(); i++) {
+
         cout << left << setw(15) << i
-             << indirect[i] << '\n';
+             << ind[i] << endl;
     }
 
     return 0;

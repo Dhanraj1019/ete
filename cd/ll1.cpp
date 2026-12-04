@@ -1,177 +1,144 @@
+
 #include <iostream>
+#include <vector>
 #include <map>
 #include <set>
-#include <vector>
 #include <string>
 #include <stack>
 #include <sstream>
 #include <iomanip>
-
 using namespace std;
 
-const string EPSILON = "#";
-const string END_MARKER = "$";
-
-
 map<string, vector<vector<string>>> grammar;
+set<string> nt;
 
-set<string> nonTerminals;
+map<string, set<string>> firstset;
+map<string, set<string>> followset;
 
-map<string, set<string>> firstSet;
+map<string, map<string, vector<string>>> table;
 
-map<string, set<string>> followSet;
+string eps = "#";
+string endmark = "$";
 
-map<string, map<string, vector<string>>> parsingTable;
-
-
-bool isNonTerminal(const string& symbol)
-{
-    return nonTerminals.count(symbol) > 0;
+// Check whether symbol is non-terminal
+bool isnonterminal(string s) {
+    return nt.find(s) != nt.end();
 }
 
-set<string> firstOfSequence(
-    const vector<string>& sequence)
-{
-    set<string> result;
+// Find FIRST of a production
+set<string> findfirst(vector<string> v) {
+    set<string> ans;
 
-    if (sequence.empty())
-    {
-        result.insert(EPSILON);
-        return result;
+    if (v.empty()) {
+        ans.insert(eps);
+        return ans;
     }
 
-    bool allEpsilon = true;
+    bool nullable = true;
 
-    for (const string& symbol : sequence)
-    {
-        // Explicit epsilon
-        if (symbol == EPSILON)
-        {
-            result.insert(EPSILON);
+    for (int i = 0; i < v.size(); i++) {
+
+        string s = v[i];
+
+        if (s == eps)
             continue;
-        }
 
-        // Terminal
-        if (!isNonTerminal(symbol))
-        {
-            result.insert(symbol);
-            allEpsilon = false;
+        if (!isnonterminal(s)) {
+            ans.insert(s);
+            nullable = false;
             break;
         }
 
-        // Non-terminal
-        for (const string& x : firstSet[symbol])
-        {
-            if (x != EPSILON)
-                result.insert(x);
+        for (string x : firstset[s]) {
+            if (x != eps)
+                ans.insert(x);
         }
 
-        // Cannot derive epsilon
-        if (!firstSet[symbol].count(EPSILON))
-        {
-            allEpsilon = false;
+        if (firstset[s].find(eps) == firstset[s].end()) {
+            nullable = false;
             break;
         }
     }
 
-    if (allEpsilon)
-        result.insert(EPSILON);
+    if (nullable)
+        ans.insert(eps);
 
-    return result;
+    return ans;
 }
 
-void calculateFirst()
-{
-    for (const string& nt : nonTerminals)
-        firstSet[nt].clear();
+// Calculate FIRST sets
+void calculatefirst() {
+    bool change = true;
 
-    bool changed = true;
+    while (change) {
+        change = false;
 
-    while (changed)
-    {
-        changed = false;
+        for (auto x : grammar) {
 
-        for (const auto& rule : grammar)
-        {
-            string A = rule.first;
+            string a = x.first;
 
-            for (const auto& production : rule.second)
-            {
-                set<string> temp =
-                    firstOfSequence(production);
+            for (int i = 0; i < x.second.size(); i++) {
 
-                for (const string& x : temp)
-                {
-                    if (!firstSet[A].count(x))
-                    {
-                        firstSet[A].insert(x);
-                        changed = true;
-                    }
+                set<string> temp = findfirst(x.second[i]);
+
+                for (string s : temp) {
+
+                    if (firstset[a].insert(s).second)
+                        change = true;
                 }
             }
         }
     }
 }
 
-void calculateFollow(const string& startSymbol)
-{
-    for (const string& nt : nonTerminals)
-        followSet[nt].clear();
+// Calculate FOLLOW sets
+void calculatefollow(string start) {
 
-    followSet[startSymbol].insert(END_MARKER);
+    followset[start].insert(endmark);
 
-    bool changed = true;
+    bool change = true;
 
-    while (changed)
-    {
-        changed = false;
+    while (change) {
+        change = false;
 
-        for (const auto& rule : grammar)
-        {
-            string A = rule.first;
+        for (auto x : grammar) {
 
-            for (const auto& production : rule.second)
-            {
-                for (int i = 0;
-                     i < (int)production.size();
-                     i++)
-                {
-                    string B = production[i];
+            string a = x.first;
 
-                    if (!isNonTerminal(B))
+            for (int i = 0; i < x.second.size(); i++) {
+
+                vector<string> v = x.second[i];
+
+                for (int j = 0; j < v.size(); j++) {
+
+                    string b = v[j];
+
+                    if (!isnonterminal(b))
                         continue;
 
-                    // beta = everything after B
                     vector<string> beta;
 
-                    for (int j = i + 1;
-                         j < (int)production.size();
-                         j++)
-                    {
-                        beta.push_back(production[j]);
-                    }
+                    for (int k = j + 1; k < v.size(); k++)
+                        beta.push_back(v[k]);
 
-                    set<string> firstBeta =
-                        firstOfSequence(beta);
+                    set<string> temp = findfirst(beta);
 
-                    // FIRST(beta) - epsilon
-                    for (const string& x : firstBeta)
-                    {
-                        if (x != EPSILON)
-                        {
-                            if (followSet[B].insert(x).second)
-                                changed = true;
+                    // Add FIRST(beta) except epsilon
+                    for (string s : temp) {
+
+                        if (s != eps) {
+                            if (followset[b].insert(s).second)
+                                change = true;
                         }
                     }
 
-                    // If beta can derive epsilon
-                    if (beta.empty() ||
-                        firstBeta.count(EPSILON))
-                    {
-                        for (const string& x : followSet[A])
-                        {
-                            if (followSet[B].insert(x).second)
-                                changed = true;
+                    // Add FOLLOW(A) if beta has epsilon
+                    if (temp.find(eps) != temp.end()) {
+
+                        for (string s : followset[a]) {
+
+                            if (followset[b].insert(s).second)
+                                change = true;
                         }
                     }
                 }
@@ -180,363 +147,255 @@ void calculateFollow(const string& startSymbol)
     }
 }
 
-
-bool generateParsingTable()
-{
-    parsingTable.clear();
-
-    bool isLL1 = true;
-
-    for (const auto& rule : grammar)
-    {
-        string A = rule.first;
-
-        for (const auto& production : rule.second)
-        {
-            set<string> firstAlpha =
-                firstOfSequence(production);
-
-            for (const string& terminal : firstAlpha)
-            {
-                if (terminal == EPSILON)
-                    continue;
-
-                if (parsingTable[A].count(terminal))
-                {
-                    cout << "\nLL(1) CONFLICT at M["
-                         << A << ", "
-                         << terminal << "]\n";
-
-                    cout << "Existing: "
-                         << A << " -> ";
-
-                    for (const string& x :
-                         parsingTable[A][terminal])
-                    {
-                        cout << x << " ";
-                    }
-
-                    cout << "\nNew:      "
-                         << A << " -> ";
-
-                    for (const string& x : production)
-                    {
-                        cout << x << " ";
-                    }
-
-                    cout << "\n";
-
-                    isLL1 = false;
-                }
-                else
-                {
-                    parsingTable[A][terminal] =
-                        production;
-                }
-            }
-
-            if (firstAlpha.count(EPSILON))
-            {
-                for (const string& terminal :
-                     followSet[A])
-                {
-                    if (parsingTable[A].count(terminal))
-                    {
-                        cout << "\nLL(1) CONFLICT at M["
-                             << A << ", "
-                             << terminal << "]\n";
-
-                        isLL1 = false;
-                    }
-                    else
-                    {
-                        parsingTable[A][terminal] =
-                            production;
-                    }
-                }
-            }
-        }
-    }
-
-    return isLL1;
-}
-
-
-void printFirst()
-{
+// Print FIRST sets
+void showfirst() {
     cout << "\nFIRST SETS\n";
 
-    for (const string& nt : nonTerminals)
-    {
-        cout << "FIRST(" << nt << ") = { ";
+    for (string s : nt) {
 
-        for (const string& x : firstSet[nt])
-        {
+        cout << "FIRST(" << s << ") = { ";
+
+        for (string x : firstset[s])
             cout << x << " ";
-        }
 
         cout << "}\n";
     }
 }
-void printFollow()
-{
+
+// Print FOLLOW sets
+void showfollow() {
     cout << "\nFOLLOW SETS\n";
 
-    for (const string& nt : nonTerminals)
-    {
-        cout << "FOLLOW(" << nt << ") = { ";
+    for (string s : nt) {
 
-        for (const string& x : followSet[nt])
-        {
+        cout << "FOLLOW(" << s << ") = { ";
+
+        for (string x : followset[s])
             cout << x << " ";
-        }
 
         cout << "}\n";
     }
 }
 
+// Convert production into string
+string showproduction(string a, vector<string> v) {
 
-string productionToString(
-    const string& lhs,
-    const vector<string>& rhs)
-{
-    string result = lhs + " -> ";
+    string s = a + " -> ";
 
-    for (const string& symbol : rhs)
-    {
-        result += symbol + " ";
-    }
+    for (int i = 0; i < v.size(); i++)
+        s += v[i] + " ";
 
-    return result;
+    return s;
 }
 
-void printParsingTable()
-{
-    set<string> terminals;
+// Generate LL(1) parsing table
+bool maketable() {
 
-    for (const auto& row : parsingTable)
-    {
-        for (const auto& entry : row.second)
-        {
-            terminals.insert(entry.first);
+    bool valid = true;
+
+    for (auto x : grammar) {
+
+        string a = x.first;
+
+        for (int i = 0; i < x.second.size(); i++) {
+
+            vector<string> v = x.second[i];
+
+            set<string> temp = findfirst(v);
+
+            for (string s : temp) {
+
+                if (s == eps)
+                    continue;
+
+                if (table[a].find(s) != table[a].end()) {
+                    cout << "\nLL(1) Conflict at M["
+                         << a << "," << s << "]\n";
+
+                    valid = false;
+                }
+                else {
+                    table[a][s] = v;
+                }
+            }
+
+            // If epsilon is present, use FOLLOW
+            if (temp.find(eps) != temp.end()) {
+
+                for (string s : followset[a]) {
+
+                    if (table[a].find(s) != table[a].end()) {
+
+                        cout << "\nLL(1) Conflict at M["
+                             << a << "," << s << "]\n";
+
+                        valid = false;
+                    }
+                    else {
+                        table[a][s] = v;
+                    }
+                }
+            }
         }
     }
 
-    cout << "\n\nLL(1) PARSING TABLE\n";
+    return valid;
+}
+
+// Display parsing table
+void showtable() {
+
+    set<string> terminals;
+
+    for (auto x : table) {
+
+        for (auto y : x.second)
+            terminals.insert(y.first);
+    }
+
+    cout << "\nLL(1) PARSING TABLE\n";
 
     cout << left << setw(10) << "NT";
 
-    for (const string& terminal : terminals)
-    {
-        cout << setw(20) << terminal;
-    }
+    for (string s : terminals)
+        cout << setw(18) << s;
 
-    cout << "\n";
+    cout << endl;
 
-    cout << string(
-        10 + terminals.size() * 20,
-        '-'
-    );
+    for (string a : nt) {
 
-    cout << "\n";
+        cout << left << setw(10) << a;
 
-    for (const string& nt : nonTerminals)
-    {
-        cout << left << setw(10) << nt;
+        for (string s : terminals) {
 
-        for (const string& terminal : terminals)
-        {
-            if (parsingTable[nt].count(terminal))
-            {
-                string value =
-                    productionToString(
-                        nt,
-                        parsingTable[nt][terminal]
-                    );
+            if (table[a].find(s) != table[a].end()) {
 
-                cout << setw(20) << value;
+                cout << setw(18)
+                     << showproduction(a, table[a][s]);
             }
-            else
-            {
-                cout << setw(20) << "";
+            else {
+                cout << setw(18) << "-";
             }
         }
 
-        cout << "\n";
+        cout << endl;
     }
 }
 
-string stackToString(stack<string> st)
-{
-    vector<string> temp;
+// Convert stack into string
+string stackdisplay(stack<string> st) {
 
-    while (!st.empty())
-    {
-        temp.push_back(st.top());
+    vector<string> v;
+
+    while (!st.empty()) {
+        v.push_back(st.top());
         st.pop();
     }
 
-    string result;
+    string s = "";
 
-    for (auto it = temp.rbegin();
-         it != temp.rend();
-         ++it)
-    {
-        result += *it;
-        result += " ";
-    }
+    for (int i = v.size() - 1; i >= 0; i--)
+        s += v[i] + " ";
 
-    return result;
+    return s;
 }
 
-string inputToString(
-    const vector<string>& input,
-    int index)
-{
-    string result;
+// Display remaining input
+string inputdisplay(vector<string> v, int pos) {
 
-    for (int i = index;
-         i < (int)input.size();
-         i++)
-    {
-        result += input[i] + " ";
-    }
+    string s = "";
 
-    return result;
+    for (int i = pos; i < v.size(); i++)
+        s += v[i] + " ";
+
+    return s;
 }
 
-bool parseInput(
-    const vector<string>& userInput,
-    const string& startSymbol)
-{
-    vector<string> input = userInput;
+// Predictive parsing
+bool parse(vector<string> input, string start) {
 
-    // Add $
-    input.push_back(END_MARKER);
-
+    input.push_back(endmark);
 
     stack<string> st;
 
-    st.push(END_MARKER);
-    st.push(startSymbol);
+    st.push(endmark);
+    st.push(start);
 
-
-    int index = 0;
+    int pos = 0;
     int step = 1;
 
+    cout << "\nPARSING STEPS\n";
 
-    cout << "\n\nPARSING STEPS\n";
-
-    cout << left
-         << setw(7) << "Step"
-         << setw(30) << "Stack"
+    cout << left << setw(8) << "Step"
+         << setw(25) << "Stack"
          << setw(25) << "Input"
          << "Action\n";
 
+    while (!st.empty()) {
 
-
-    while (!st.empty())
-    {
         string top = st.top();
+        string cur = input[pos];
 
-        string current = input[index];
+        string a = stackdisplay(st);
+        string b = inputdisplay(input, pos);
 
+        // String accepted
+        if (top == endmark && cur == endmark) {
 
-        string stackDisplay =
-            stackToString(st);
-
-        string inputDisplay =
-            inputToString(input, index);
-
-        if (top == END_MARKER &&
-            current == END_MARKER)
-        {
-            cout << left
-                 << setw(7) << step
-                 << setw(30) << stackDisplay
-                 << setw(25) << inputDisplay
+            cout << left << setw(8) << step
+                 << setw(25) << a
+                 << setw(25) << b
                  << "ACCEPT\n";
 
             return true;
         }
 
-        if (!isNonTerminal(top))
-        {
-            if (top == current)
-            {
+        // Terminal matching
+        if (!isnonterminal(top)) {
+
+            if (top == cur) {
+
                 st.pop();
+                pos++;
 
-                index++;
-
-                cout << left
-                     << setw(7) << step
-                     << setw(30) << stackDisplay
-                     << setw(25) << inputDisplay
-                     << "Match "
-                     << current
-                     << "\n";
+                cout << left << setw(8) << step
+                     << setw(25) << a
+                     << setw(25) << b
+                     << "Match " << cur << endl;
             }
-            else
-            {
-                cout << left
-                     << setw(7) << step
-                     << setw(30) << stackDisplay
-                     << setw(25) << inputDisplay
-                     << "ERROR: expected "
-                     << top
-                     << "\n";
+            else {
 
+                cout << "\nERROR: Expected " << top << endl;
                 return false;
             }
         }
 
+        // Non-terminal
+        else {
 
-        else
-        {
-            if (!parsingTable[top].count(current))
-            {
-                cout << left
-                     << setw(7) << step
-                     << setw(30) << stackDisplay
-                     << setw(25) << inputDisplay
-                     << "ERROR: no rule M["
-                     << top
-                     << ", "
-                     << current
-                     << "]\n";
+            if (table[top].find(cur) == table[top].end()) {
+
+                cout << "\nERROR: No rule found for M["
+                     << top << "," << cur << "]\n";
 
                 return false;
             }
 
-
-            vector<string> production =
-                parsingTable[top][current];
-
+            vector<string> v = table[top][cur];
 
             st.pop();
 
+            // Push production in reverse order
+            if (!(v.size() == 1 && v[0] == eps)) {
 
-            // Don't push epsilon
-            if (!(production.size() == 1 &&
-                  production[0] == EPSILON))
-            {
-                for (auto it = production.rbegin();
-                     it != production.rend();
-                     ++it)
-                {
-                    st.push(*it);
-                }
+                for (int i = v.size() - 1; i >= 0; i--)
+                    st.push(v[i]);
             }
 
-
-            cout << left
-                 << setw(7) << step
-                 << setw(30) << stackDisplay
-                 << setw(25) << inputDisplay
-                 << productionToString(
-                        top,
-                        production)
-                 << "\n";
+            cout << left << setw(8) << step
+                 << setw(25) << a
+                 << setw(25) << b
+                 << showproduction(top, v) << endl;
         }
 
         step++;
@@ -545,188 +404,145 @@ bool parseInput(
     return false;
 }
 
-int main()
-{
+int main() {
 
     int n;
 
-    cout << "\nEnter number of productions: ";
+    cout << "Enter number of productions: ";
     cin >> n;
 
-
-    cout << "\nGrammar format:\n";
+    cout << "\nExample:\n";
     cout << "E=TE'\n";
     cout << "E'=+TE'|#\n";
+    cout << "T=FT'\n";
+    cout << "T'=*FT'|#\n";
     cout << "F=(E)|id\n";
-    cout << "# = epsilon\n\n";
 
+    // Read grammar
+    for (int i = 0; i < n; i++) {
 
-    for (int i = 0; i < n; i++)
-    {
-        string input;
+        string s;
 
-        cout << "Production "
-             << i + 1
-             << ": ";
+        cout << "\nProduction " << i + 1 << ": ";
+        cin >> s;
 
-        cin >> input;
+        int p = s.find('=');
 
-
-        // Find =
-        size_t equalPos =
-            input.find('=');
-
-
-        if (equalPos == string::npos)
-        {
-            cout << "Invalid production.\n";
+        if (p == -1) {
+            cout << "Invalid production!\n";
             return 0;
         }
 
+        string lhs = s.substr(0, p);
+        string rhs = s.substr(p + 1);
 
-        string lhs =
-            input.substr(0, equalPos);
+        if (lhs.empty() || rhs.empty()) {
+            cout << "Invalid production!\n";
+            return 0;
+        }
 
+        nt.insert(lhs);
 
-        string rhs =
-            input.substr(equalPos + 1);
+        // Split alternatives using |
+        vector<string> alt;
+        string temp = "";
 
+        for (int j = 0; j < rhs.size(); j++) {
 
-        nonTerminals.insert(lhs);
-
-
-        vector<string> alternatives;
-
-        string current;
-
-        for (char ch : rhs)
-        {
-            if (ch == '|')
-            {
-                alternatives.push_back(current);
-                current.clear();
+            if (rhs[j] == '|') {
+                alt.push_back(temp);
+                temp = "";
             }
-            else
-            {
-                current += ch;
+            else {
+                temp += rhs[j];
             }
         }
 
-        alternatives.push_back(current);
+        alt.push_back(temp);
 
+        // Convert alternatives into symbols
+        for (int j = 0; j < alt.size(); j++) {
 
-        for (string alternative : alternatives)
-        {
-            vector<string> symbols;
+            vector<string> v;
 
-            for (int j = 0;
-                 j < (int)alternative.size();)
-            {
-                // id
-                if (j + 1 < alternative.size() &&
-                    alternative.substr(j, 2) == "id")
-                {
-                    symbols.push_back("id");
-                    j += 2;
+            string s = alt[j];
+
+            for (int k = 0; k < s.size();) {
+
+                if (s[k] == 'i' && k + 1 < s.size()
+                    && s[k + 1] == 'd') {
+
+                    v.push_back("id");
+                    k += 2;
                 }
 
-                // E'
-                else if (alternative[j] == 'E' &&
-                         j + 1 < alternative.size() &&
-                         alternative[j + 1] == '\'')
-                {
-                    symbols.push_back("E'");
-                    j += 2;
+                else if (isalpha(s[k]) && k + 1 < s.size()
+                         && s[k + 1] == '\'') {
+
+                    v.push_back(s.substr(k, 2));
+                    k += 2;
                 }
 
-                // T'
-                else if (alternative[j] == 'T' &&
-                         j + 1 < alternative.size() &&
-                         alternative[j + 1] == '\'')
-                {
-                    symbols.push_back("T'");
-                    j += 2;
-                }
-
-                // Single-character symbol
-                else
-                {
-                    symbols.push_back(
-                        string(1, alternative[j])
-                    );
-
-                    j++;
+                else {
+                    v.push_back(string(1, s[k]));
+                    k++;
                 }
             }
 
-            grammar[lhs].push_back(symbols);
+            grammar[lhs].push_back(v);
         }
     }
 
-
-    string startSymbol;
+    string start;
 
     cout << "\nEnter start symbol: ";
-    cin >> startSymbol;
+    cin >> start;
 
-    calculateFirst();
-
-    calculateFollow(startSymbol);
-
-
-    printFirst();
-
-    printFollow();
-
-    bool isLL1 =
-        generateParsingTable();
-
-    if (!isLL1)
-    {
-        cout << "Grammar is NOT LL(1) table conflicts.\n";
-
+    if (!isnonterminal(start)) {
+        cout << "Invalid start symbol!\n";
         return 0;
     }
 
+    calculatefirst();
+    calculatefollow(start);
 
-    printParsingTable();
+    showfirst();
+    showfollow();
 
-    cout << "\nEnter input tokens separated by spaces.\n";
+    bool valid = maketable();
+
+    if (!valid) {
+        cout << "\nGrammar is NOT LL(1).\n";
+        return 0;
+    }
+
+    cout << "\nGrammar is LL(1).\n";
+
+    showtable();
+
+    // Read input string
+    cout << "\nEnter input tokens separated by spaces:\n";
     cout << "Example: id + id * id\n";
-    cout << "Input: ";
-
 
     cin.ignore();
 
     string line;
-
     getline(cin, line);
 
-
-    vector<string> inputTokens;
-
-    string token;
+    vector<string> input;
+    string word;
 
     stringstream ss(line);
 
-    while (ss >> token)
-    {
-        inputTokens.push_back(token);
-    }
+    while (ss >> word)
+        input.push_back(word);
 
+    bool ans = parse(input, start);
 
-    bool result =
-        parseInput(
-            inputTokens,
-            startSymbol
-        );
-
-
-    if (result)
-        cout << "RESULT: STRING ACCEPTED\n";
+    if (ans)
+        cout << "\nSTRING ACCEPTED\n";
     else
-        cout << "RESULT: STRING REJECTED\n";
-
+        cout << "\nSTRING REJECTED\n";
 
     return 0;
 }

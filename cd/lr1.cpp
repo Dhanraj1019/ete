@@ -1,191 +1,256 @@
+
 #include <iostream>
 #include <vector>
 #include <set>
 #include <map>
 #include <string>
 #include <iomanip>
-#include <algorithm>
 using namespace std;
 
-struct Production {
+struct production {
     char lhs;
     string rhs;
 };
 
-struct Item {
+struct item {
     int prod, dot;
-    char lookahead;
+    char look;
 
-    bool operator<(const Item& other) const {
-        if (prod != other.prod) return prod < other.prod;
-        if (dot != other.dot) return dot < other.dot;
-        return lookahead < other.lookahead;
+    bool operator<(const item &x) const {
+        if (prod != x.prod)
+            return prod < x.prod;
+
+        if (dot != x.dot)
+            return dot < x.dot;
+
+        return look < x.look;
     }
 };
 
-vector<Production> P;
-set<char> nonTerminals, terminals;
-set<char> FIRST[128];
+vector<production> p;
+set<char> nt, t;
+set<char> first[128];
 
-set<char> firstOfString(const string& s) {
-    set<char> result;
+map<pair<int, char>, string> action;
+map<pair<int, char>, int> go;
+
+bool conflict = false;
+
+// Check non-terminal
+bool isnonterminal(char c) {
+    return nt.find(c) != nt.end();
+}
+
+// Find FIRST of a string
+set<char> findfirst(string s) {
+    set<char> ans;
 
     if (s.empty()) {
-        result.insert('@');
-        return result;
+        ans.insert('@');
+        return ans;
     }
 
     bool nullable = true;
 
-    for (char c : s) {
-        if (!nonTerminals.count(c)) {
-            result.insert(c);
+    for (int i = 0; i < s.size(); i++) {
+
+        char c = s[i];
+
+        if (!isnonterminal(c)) {
+            ans.insert(c);
             nullable = false;
             break;
         }
 
-        for (char x : FIRST[(unsigned char)c]) {
+        for (char x : first[c]) {
             if (x != '@')
-                result.insert(x);
+                ans.insert(x);
         }
 
-        if (!FIRST[(unsigned char)c].count('@')) {
+        if (first[c].find('@') == first[c].end()) {
             nullable = false;
             break;
         }
     }
 
     if (nullable)
-        result.insert('@');
+        ans.insert('@');
 
-    return result;
+    return ans;
 }
 
-void computeFIRST() {
-    bool changed = true;
+// Calculate FIRST
+void calculatefirst() {
+    bool change = true;
 
-    while (changed) {
-        changed = false;
+    while (change) {
+        change = false;
 
-        for (auto p : P) {
-            set<char> f = firstOfString(p.rhs);
+        for (int i = 0; i < p.size(); i++) {
 
-            for (char c : f) {
-                if (FIRST[(unsigned char)p.lhs].insert(c).second)
-                    changed = true;
+            set<char> temp = findfirst(p[i].rhs);
+
+            for (char x : temp) {
+
+                if (first[p[i].lhs].insert(x).second)
+                    change = true;
             }
         }
     }
 }
 
-set<Item> closure(set<Item> I) {
-    bool changed = true;
+// Find closure
+set<item> closure(set<item> v) {
+    bool change = true;
 
-    while (changed) {
-        changed = false;
-        set<Item> add;
+    while (change) {
+        change = false;
 
-        for (auto item : I) {
-            Production p = P[item.prod];
+        set<item> add;
 
-            if (item.dot >= (int)p.rhs.size())
+        for (set<item>::iterator it = v.begin(); it != v.end(); it++) {
+
+            item x = *it;
+
+            string s = p[x.prod].rhs;
+
+            if (x.dot >= s.size())
                 continue;
 
-            char B = p.rhs[item.dot];
+            char b = s[x.dot];
 
-            if (!nonTerminals.count(B))
+            if (!isnonterminal(b))
                 continue;
 
-            string beta = p.rhs.substr(item.dot + 1);
-            beta += item.lookahead;
+            string beta = s.substr(x.dot + 1);
+            beta += x.look;
 
-            set<char> lookaheads = firstOfString(beta);
+            set<char> temp = findfirst(beta);
 
-            for (int j = 0; j < (int)P.size(); j++) {
-                if (P[j].lhs != B)
-                    continue;
+            for (int i = 0; i < p.size(); i++) {
 
-                for (char a : lookaheads) {
-                    if (a == '@')
-                        continue;
+                if (p[i].lhs == b) {
 
-                    Item next = {j, 0, a};
+                    for (char a : temp) {
 
-                    if (!I.count(next))
-                        add.insert(next);
+                        if (a != '@') {
+
+                            item y = {i, 0, a};
+
+                            if (v.find(y) == v.end())
+                                add.insert(y);
+                        }
+                    }
                 }
             }
         }
 
-        for (auto x : add) {
-            if (I.insert(x).second)
-                changed = true;
+        for (set<item>::iterator it = add.begin(); it != add.end(); it++) {
+
+            if (v.insert(*it).second)
+                change = true;
         }
     }
 
-    return I;
+    return v;
 }
 
-set<Item> goTo(const set<Item>& I, char X) {
-    set<Item> J;
+// Find GOTO
+set<item> findgoto(set<item> v, char c) {
+    set<item> ans;
 
-    for (auto item : I) {
-        Production p = P[item.prod];
+    for (set<item>::iterator it = v.begin(); it != v.end(); it++) {
 
-        if (item.dot < (int)p.rhs.size() &&
-            p.rhs[item.dot] == X) {
+        item x = *it;
 
-            J.insert({
-                item.prod,
-                item.dot + 1,
-                item.lookahead
-            });
+        string s = p[x.prod].rhs;
+
+        if (x.dot < s.size() && s[x.dot] == c) {
+
+            item y = {x.prod, x.dot + 1, x.look};
+
+            ans.insert(y);
         }
     }
 
-    if (J.empty())
-        return J;
+    if (ans.empty())
+        return ans;
 
-    return closure(J);
+    return closure(ans);
 }
 
-void printItemSet(const set<Item>& I, int state) {
-    cout << "\nI" << state << ":\n";
+// Display item set
+void showitems(set<item> v, int n) {
 
-    for (auto item : I) {
-        Production p = P[item.prod];
+    cout << "\nI" << n << ":\n";
 
-        cout << "  " << p.lhs << " -> ";
+    for (set<item>::iterator it = v.begin(); it != v.end(); it++) {
 
-        if (p.rhs.empty()) {
-            cout << ".epsilon";
+        item x = *it;
+
+        cout << p[x.prod].lhs << " -> ";
+
+        string s = p[x.prod].rhs;
+
+        for (int i = 0; i <= s.size(); i++) {
+
+            if (i == x.dot)
+                cout << ".";
+
+            if (i < s.size())
+                cout << s[i];
         }
-        else {
-            for (int i = 0; i <= (int)p.rhs.size(); i++) {
-                if (i == item.dot)
-                    cout << ".";
 
-                if (i < (int)p.rhs.size())
-                    cout << p.rhs[i];
-            }
-        }
-
-        cout << ", " << item.lookahead << "\n";
+        cout << ", " << x.look << endl;
     }
+}
+
+// Add ACTION entry
+void setaction(int state, char c, string val) {
+
+    pair<int, char> key = make_pair(state, c);
+
+    if (action.find(key) != action.end()) {
+
+        if (action[key] != val) {
+
+            cout << "\nConflict in state " << state;
+            cout << " on symbol " << c << endl;
+
+            conflict = true;
+        }
+    }
+    else {
+        action[key] = val;
+    }
+}
+
+// Display production
+void showproduction(int n) {
+
+    cout << p[n].lhs << " -> ";
+
+    if (p[n].rhs.empty())
+        cout << "epsilon";
+    else
+        cout << p[n].rhs;
 }
 
 int main() {
+
     int n;
 
     cout << "Enter number of productions: ";
     cin >> n;
 
-    vector<Production> original;
+    cout << "\nEnter productions as: LHS RHS\n";
+    cout << "Use @ for epsilon\n";
 
-    cout << "Enter productions as: LHS RHS\n";
-    cout << "Use @ for epsilon, e.g. A @\n";
+    vector<production> original;
 
+    // Input grammar
     for (int i = 0; i < n; i++) {
+
         char lhs;
         string rhs;
 
@@ -194,45 +259,57 @@ int main() {
         if (rhs == "@")
             rhs = "";
 
-        original.push_back({lhs, rhs});
-        nonTerminals.insert(lhs);
+        production x = {lhs, rhs};
+
+        original.push_back(x);
+        nt.insert(lhs);
     }
 
     char start = original[0].lhs;
 
-    char augmented = 'Z';
+    // Find unused start symbol
+    char aug = 'Z';
 
-    while (nonTerminals.count(augmented)) {
-        augmented--;
+    while (nt.find(aug) != nt.end()) {
+        aug--;
 
-        if (augmented < 'A') {
-            cout << "No unused uppercase start symbol.\n";
-            return 1;
+        if (aug < 'A') {
+            cout << "No unused uppercase symbol.\n";
+            return 0;
         }
     }
 
-    P.push_back({augmented, string(1, start)});
+    // Add augmented production
+    p.push_back({aug, string(1, start)});
 
-    for (auto p : original)
-        P.push_back(p);
+    for (int i = 0; i < original.size(); i++)
+        p.push_back(original[i]);
 
-    for (auto p : P) {
-        for (char c : p.rhs) {
-            if (!nonTerminals.count(c))
-                terminals.insert(c);
+    // Find terminals
+    for (int i = 0; i < p.size(); i++) {
+
+        for (int j = 0; j < p[i].rhs.size(); j++) {
+
+            char c = p[i].rhs[j];
+
+            if (!isnonterminal(c))
+                t.insert(c);
         }
     }
 
-    terminals.insert('$');
+    t.insert('$');
 
-    computeFIRST();
+    // Calculate FIRST
+    calculatefirst();
 
-    cout << "\nFIRST sets:\n";
+    cout << "\nFIRST SETS\n";
 
-    for (char c : nonTerminals) {
+    for (char c : nt) {
+
         cout << "FIRST(" << c << ") = { ";
 
-        for (char x : FIRST[(unsigned char)c]) {
+        for (char x : first[c]) {
+
             if (x == '@')
                 cout << "epsilon ";
             else
@@ -242,200 +319,193 @@ int main() {
         cout << "}\n";
     }
 
-    vector<set<Item>> states;
-    map<set<Item>, int> stateId;
-    map<pair<int, char>, int> transitions;
+    // Create initial state
+    vector<set<item>> states;
 
-    set<Item> initial;
+    map<set<item>, int> stateid;
+
+    map<pair<int, char>, int> trans;
+
+    set<item> initial;
 
     initial.insert({0, 0, '$'});
+
     initial = closure(initial);
 
     states.push_back(initial);
-    stateId[initial] = 0;
+    stateid[initial] = 0;
 
-    for (int i = 0; i < (int)states.size(); i++) {
+    // Generate all states
+    for (int i = 0; i < states.size(); i++) {
 
-        for (char X : terminals) {
-            if (X == '$')
+        // Check terminals
+        for (char c : t) {
+
+            if (c == '$')
                 continue;
 
-            set<Item> J = goTo(states[i], X);
+            set<item> temp = findgoto(states[i], c);
 
-            if (J.empty())
+            if (temp.empty())
                 continue;
 
-            if (!stateId.count(J)) {
+            if (stateid.find(temp) == stateid.end()) {
+
                 int id = states.size();
-                stateId[J] = id;
-                states.push_back(J);
+
+                stateid[temp] = id;
+                states.push_back(temp);
             }
 
-            transitions[{i, X}] = stateId[J];
+            trans[make_pair(i, c)] = stateid[temp];
         }
 
-        for (char X : nonTerminals) {
-            set<Item> J = goTo(states[i], X);
+        // Check non-terminals
+        for (char c : nt) {
 
-            if (J.empty())
+            set<item> temp = findgoto(states[i], c);
+
+            if (temp.empty())
                 continue;
 
-            if (!stateId.count(J)) {
+            if (stateid.find(temp) == stateid.end()) {
+
                 int id = states.size();
-                stateId[J] = id;
-                states.push_back(J);
+
+                stateid[temp] = id;
+                states.push_back(temp);
             }
 
-            transitions[{i, X}] = stateId[J];
+            trans[make_pair(i, c)] = stateid[temp];
         }
     }
 
+    // Display canonical collection
     cout << "\nCANONICAL LR(1) COLLECTION\n";
 
-    for (int i = 0; i < (int)states.size(); i++)
-        printItemSet(states[i], i);
+    for (int i = 0; i < states.size(); i++)
+        showitems(states[i], i);
 
-    map<pair<int, char>, string> ACTION;
-    map<pair<int, char>, int> GOTO;
+    // Generate ACTION and GOTO tables
+    for (int i = 0; i < states.size(); i++) {
 
-    bool conflict = false;
+        for (set<item>::iterator it = states[i].begin();
+             it != states[i].end(); it++) {
 
-    auto setAction = [&](int state, char symbol, string value) {
-        pair<int, char> key = {state, symbol};
+            item x = *it;
 
-        if (ACTION.count(key) &&
-            ACTION[key] != value) {
+            string s = p[x.prod].rhs;
 
-            cout << "Conflict in state "
-                 << state
-                 << " on symbol "
-                 << symbol
-                 << ": "
-                 << ACTION[key]
-                 << " / "
-                 << value
-                 << "\n";
+            // Dot is before a symbol
+            if (x.dot < s.size()) {
 
-            conflict = true;
-        }
-        else {
-            ACTION[key] = value;
-        }
-    };
+                char c = s[x.dot];
 
-    for (int i = 0; i < (int)states.size(); i++) {
+                if (t.find(c) != t.end() && c != '$') {
 
-        for (auto item : states[i]) {
+                    pair<int, char> key = make_pair(i, c);
 
-            Production p = P[item.prod];
+                    if (trans.find(key) != trans.end()) {
 
-            if (item.dot < (int)p.rhs.size()) {
+                        string val = "s" +
+                            to_string(trans[key]);
 
-                char X = p.rhs[item.dot];
-
-                auto key = make_pair(i, X);
-
-                if (terminals.count(X) &&
-                    X != '$') {
-
-                    if (transitions.count(key)) {
-                        setAction(
-                            i,
-                            X,
-                            "s" +
-                            to_string(transitions[key])
-                        );
+                        setaction(i, c, val);
                     }
                 }
             }
+
+            // Dot is at the end
             else {
 
-                if (item.prod == 0 &&
-                    item.lookahead == '$') {
+                if (x.prod == 0 && x.look == '$') {
 
-                    setAction(i, '$', "acc");
+                    setaction(i, '$', "acc");
                 }
                 else {
 
-                    setAction(
-                        i,
-                        item.lookahead,
-                        "r" +
-                        to_string(item.prod)
-                    );
+                    string val = "r" + to_string(x.prod);
+
+                    setaction(i, x.look, val);
                 }
             }
         }
     }
 
-    for (auto t : transitions) {
+    // Fill GOTO table
+    for (map<pair<int, char>, int>::iterator it = trans.begin();
+         it != trans.end(); it++) {
 
-        int state = t.first.first;
-        char X = t.first.second;
-        int destination = t.second;
+        int state = it->first.first;
+        char c = it->first.second;
 
-        if (nonTerminals.count(X)) {
-            GOTO[{state, X}] = destination;
-        }
+        if (nt.find(c) != nt.end())
+            go[make_pair(state, c)] = it->second;
     }
 
+    // Display ACTION table
     cout << "\nACTION TABLE\n";
 
     cout << left << setw(8) << "State";
 
-    for (char t : terminals)
-        cout << setw(10) << t;
+    for (char c : t)
+        cout << setw(10) << c;
 
-    cout << "\n";
+    cout << endl;
 
-    for (int i = 0; i < (int)states.size(); i++) {
+    for (int i = 0; i < states.size(); i++) {
 
         cout << left << setw(8) << i;
 
-        for (char t : terminals) {
+        for (char c : t) {
 
-            auto key = make_pair(i, t);
+            pair<int, char> key = make_pair(i, c);
 
-            if (ACTION.count(key))
-                cout << setw(10) << ACTION[key];
+            if (action.find(key) != action.end())
+                cout << setw(10) << action[key];
             else
                 cout << setw(10) << "-";
         }
 
-        cout << "\n";
+        cout << endl;
     }
 
+    // Display GOTO table
     cout << "\nGOTO TABLE\n";
 
     cout << left << setw(8) << "State";
 
-    for (char nt : nonTerminals)
-        cout << setw(10) << nt;
+    for (char c : nt)
+        cout << setw(10) << c;
 
-    cout << "\n";
+    cout << endl;
 
-    for (int i = 0; i < (int)states.size(); i++) {
+    for (int i = 0; i < states.size(); i++) {
 
         cout << left << setw(8) << i;
 
-        for (char nt : nonTerminals) {
+        for (char c : nt) {
 
-            auto key = make_pair(i, nt);
+            pair<int, char> key = make_pair(i, c);
 
-            if (GOTO.count(key))
-                cout << setw(10) << GOTO[key];
+            if (go.find(key) != go.end())
+                cout << setw(10) << go[key];
             else
                 cout << setw(10) << "-";
         }
 
-        cout << "\n";
+        cout << endl;
     }
 
     if (conflict) {
-        cout << "\nGrammar is not LR(1).\n";
+
+        cout << "\nGrammar is NOT LR(1).\n";
         return 0;
     }
 
+    cout << "\nGrammar is LR(1).\n";
+
+    // Input string
     string input;
 
     cout << "\nEnter input string: ";
@@ -443,100 +513,102 @@ int main() {
 
     input += '$';
 
-    vector<int> st = {0};
+    vector<int> st;
+
+    st.push_back(0);
 
     int pos = 0;
 
     cout << "\nPARSING STEPS\n";
 
-    cout << left
-         << setw(20) << "Stack(states)"
+    cout << left << setw(20) << "Stack"
          << setw(20) << "Input"
          << "Action\n";
 
     while (true) {
 
         int state = st.back();
-        char current = input[pos];
 
-        auto key = make_pair(state, current);
+        char c = input[pos];
 
-        string stackText;
+        pair<int, char> key = make_pair(state, c);
 
-        for (int x : st)
-            stackText += to_string(x) + " ";
+        // Display stack
+        string stacktext = "";
+
+        for (int i = 0; i < st.size(); i++)
+            stacktext += to_string(st[i]) + " ";
 
         string remaining = input.substr(pos);
 
-        if (!ACTION.count(key)) {
+        if (action.find(key) == action.end()) {
 
-            cout << left
-                 << setw(20) << stackText
+            cout << left << setw(20) << stacktext
                  << setw(20) << remaining
                  << "ERROR\n";
 
-            cout << "\nString REJECTED.\n";
+            cout << "\nSTRING REJECTED\n";
             break;
         }
 
-        string action = ACTION[key];
+        string val = action[key];
 
-        cout << left
-             << setw(20) << stackText
+        cout << left << setw(20) << stacktext
              << setw(20) << remaining
-             << action << "\n";
+             << val << endl;
 
-        if (action == "acc") {
+        // Accept
+        if (val == "acc") {
 
-            cout << "\nString ACCEPTED.\n";
+            cout << "\nSTRING ACCEPTED\n";
             break;
         }
 
-        if (action[0] == 's') {
+        // Shift
+        if (val[0] == 's') {
 
-            int nextState =
-                stoi(action.substr(1));
+            int next = stoi(val.substr(1));
 
-            st.push_back(nextState);
+            st.push_back(next);
+
             pos++;
         }
 
-        else if (action[0] == 'r') {
+        // Reduce
+        else if (val[0] == 'r') {
 
-            int r =
-                stoi(action.substr(1));
+            int r = stoi(val.substr(1));
 
-            Production p = P[r];
+            production x = p[r];
 
-            int len = p.rhs.size();
+            int len = x.rhs.size();
 
+            // Pop states
             for (int i = 0; i < len; i++) {
+
                 if (st.empty()) {
-                    cout << "Stack underflow.\n";
+                    cout << "Stack error\n";
                     return 0;
                 }
 
                 st.pop_back();
             }
 
-            auto g =
-                GOTO.find({st.back(), p.lhs});
+            pair<int, char> gkey =
+                make_pair(st.back(), x.lhs);
 
-            if (g == GOTO.end()) {
+            if (go.find(gkey) == go.end()) {
 
-                cout << "Missing GOTO entry. Rejected.\n";
+                cout << "Missing GOTO entry\n";
+                cout << "STRING REJECTED\n";
                 break;
             }
 
-            st.push_back(g->second);
+            st.push_back(go[gkey]);
 
-            cout << "  Reduce using "
-                 << p.lhs
-                 << " -> "
-                 << (p.rhs.empty()
-                        ? "epsilon"
-                        : p.rhs)
-                 << "\n";
+            cout << "Reduce: ";
+            showproduction(r);
+            cout << endl;
         }
     }
 
